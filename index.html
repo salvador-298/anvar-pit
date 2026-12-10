@@ -147,6 +147,10 @@ input,select{padding:13px 14px}
 .note a{color:var(--ink);text-decoration:underline}
 .course .tag{display:inline-block;background:var(--main);color:var(--onmain);padding:3px 9px;border-radius:5px;font-size:13px;font-weight:700;margin-bottom:10px}
 .crs{padding:16px 0 4px;border-top:1px solid var(--line);margin-top:12px}.crs b{display:block;font-family:Oswald,system-ui,sans-serif;font-size:20px;font-weight:600;text-transform:uppercase;margin-bottom:12px}
+.tabs{grid-template-columns:repeat(5,minmax(0,1fr))}
+.tabs button{text-transform:none;letter-spacing:0;font-size:11px;padding:11px 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:Inter,system-ui,sans-serif;font-weight:600}
+.mh{gap:8px;flex-wrap:wrap}.mh h2 .k{display:block;margin:2px 0 0}
+#rt.flash{background:#D4FF3A!important;color:#0D0E10!important}
 </style>
 </head>
 <body>
@@ -358,19 +362,28 @@ function logSheet(){const L=S.wl[LN]||[],last=L[L.length-1],best=L.reduce((m,x)=
 $('#sheet').innerHTML=`<div class='scrim' onclick='closeSheet();render()'></div><div class='sheet food'><div class='sh-head'><h2>${esc(LN)}</h2><button class='x' onclick='closeSheet();render()' aria-label='Закрыть'>✕</button></div><div class='sh-body'>${best?`<div class='note' style='margin:0 0 6px'>Расчётный максимум на 1 повтор: <b>${R(best)} кг</b></div>`:''}<div class='k4'><div><label for='lw'>Вес, кг</label><input id='lw' type='number' inputmode='decimal' value='${last?last.w:''}'></div><div><label for='lr'>Повторения</label><input id='lr' type='number' inputmode='numeric'></div></div><button class='btn' onclick='addSet()'>Записать подход</button><div class='blk'><div class='bl'>Последние подходы</div>${L.slice(-8).reverse().map(x=>`<div class='row'><div class='n'>${dd2(x.d)}</div><div class='kc'>${x.w} кг × ${x.r}</div></div>`).join('')||'<div class="empty">Записей пока нет</div>'}</div></div></div>`}
 function addSet(){const w=val('lw'),r=val('lr');if(w<0||r<=0)return;(S.wl[LN]=S.wl[LN]||[]).push({d:key(new Date()),w,r});save();logSheet()}
 let RT=null,RS=0;
-function restStart(sec){clearInterval(RT);RS=sec;restDraw();RT=setInterval(()=>{RS--;if(RS<=0){clearInterval(RT);RT=null;beep();restDraw(true)}else restDraw()},1000)}
+function restStart(sec){unlockAudio();clearInterval(RT);RE=Date.now()+sec*1000;RS=sec;restDraw();RT=setInterval(restTick,500)}
+function restTick(){if(!RT)return;RS=Math.max(0,Math.ceil((RE-Date.now())/1000));if(RS<=0){clearInterval(RT);RT=null;beep();restDraw(true)}else restDraw()}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)restTick()});
+let AC=null,AUD=null,RE=0;
+function mkWav(){const sr=8000,n=sr*.8|0,b=new Uint8Array(44+n),dv=new DataView(b.buffer),w=(o,t)=>{for(let i=0;i<t.length;i++)b[o+i]=t.charCodeAt(i)};w(0,'RIFF');dv.setUint32(4,36+n,true);w(8,'WAVEfmt ');dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,1,true);dv.setUint32(24,sr,true);dv.setUint32(28,sr,true);dv.setUint16(32,1,true);dv.setUint16(34,8,true);w(36,'data');dv.setUint32(40,n,true);for(let i=0;i<n;i++){const t=i/sr,on=Math.floor(t*5)%2===0?1:0,env=Math.min(1,(n-i)/600);b[44+i]=128+Math.round(Math.sin(2*Math.PI*880*t)*on*110*env)}let bin='';for(let i=0;i<b.length;i++)bin+=String.fromCharCode(b[i]);return 'data:audio/wav;base64,'+btoa(bin)}
+function unlockAudio(){try{const C=window.AudioContext||window.webkitAudioContext;if(C){AC=AC||new C();if(AC.state==='suspended')AC.resume()}}catch(e){}
+try{if(!AUD){AUD=new Audio(mkWav());AUD.preload='auto'}AUD.muted=true;const p=AUD.play();if(p&&p.then)p.then(()=>{AUD.pause();AUD.currentTime=0;AUD.muted=false}).catch(()=>{AUD.muted=false})}catch(e){}}
 function restStop(){clearInterval(RT);RT=null;RS=0;restDraw()}
 function restDraw(done){let el=$('#rt');if(!el){el=document.createElement('div');el.id='rt';document.body.appendChild(el)}
 if(!RT&&!done){el.style.display='none';return}
 el.style.display='flex';el.innerHTML=done?`<b>Отдых закончен</b><button onclick='restStop()'>Закрыть</button>`:`<b>${p2(Math.floor(RS/60))}:${p2(RS%60)}</b><span>отдых</span><button onclick='restStop()'>Стоп</button>`}
-function beep(){try{const c=new (window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.value=.15;o.start();o.stop(c.currentTime+.5)}catch(e){}try{navigator.vibrate&&navigator.vibrate([300,100,300])}catch(e){}}
-function timerCard(){return `<div class='card'><h2>Таймер отдыха</h2><div class='pills'>${[60,90,120,180].map(x=>`<button onclick='restStart(${x})'>${x} сек</button>`).join('')}</div><div class='note'>Таймер остаётся на экране, пока вы переходите между вкладками. По окончании подаст сигнал.</div></div>`}
+function beep(){let ok=false;try{if(AUD){AUD.muted=false;AUD.currentTime=0;const p=AUD.play();if(p&&p.catch)p.catch(()=>{});ok=true}}catch(e){}
+try{if(AC){if(AC.state==='suspended')AC.resume();const o=AC.createOscillator(),g=AC.createGain();o.connect(g);g.connect(AC.destination);o.frequency.value=880;g.gain.value=.2;o.start();o.stop(AC.currentTime+.6)}}catch(e){}
+try{navigator.vibrate&&navigator.vibrate([300,100,300])}catch(e){}
+try{const el=$('#rt');if(el){el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),2500)}}catch(e){}}
+function timerCard(){return `<div class='card'><h2>Таймер отдыха</h2><div class='pills'>${[60,90,120,180].map(x=>`<button onclick='restStart(${x})'>${x} сек</button>`).join('')}</div><div class='note'>Таймер остаётся на экране, пока вы переходите между вкладками. По окончании подаст сигнал. На iPhone выключите беззвучный режим (переключатель сбоку), иначе звука не будет.</div></div>`}
 function calcCard(){return `<div class='card'><h2>Калькуляторы</h2><div class='bl'>Разовый максимум</div><div class='k4'><div><label for='c1w'>Вес, кг</label><input id='c1w' type='number' inputmode='decimal' oninput='calc1()'></div><div><label for='c1r'>Повторения</label><input id='c1r' type='number' inputmode='numeric' oninput='calc1()'></div></div><div class='note' id='c1o'></div><div class='bl' style='margin-top:24px'>Блины на гриф</div><div class='k4'><div><label for='c2w'>Нужный вес, кг</label><input id='c2w' type='number' inputmode='decimal' oninput='calc2()'></div><div><label for='c2b'>Гриф, кг</label><input id='c2b' type='number' inputmode='decimal' value='20' oninput='calc2()'></div></div><div class='note' id='c2o'></div></div>`}
 function calc1(){const w=val('c1w'),r=val('c1r');if(!w||!r){$('#c1o').textContent='';return}const m=w*(1+r/30);$('#c1o').innerHTML='Максимум на 1 повтор: <b>'+R(m)+' кг</b><br>'+[60,70,80,90].map(p=>p+'%: '+R(m*p/100)+' кг').join(' · ')}
 function calc2(){const t=val('c2w'),b=val('c2b')||20;if(t<=b){$('#c2o').textContent='';return}let side=(t-b)/2;const out=[];[25,20,15,10,5,2.5,1.25].forEach(p=>{const n=Math.floor(side/p+1e-9);if(n){out.push(n+'×'+p);side-=n*p}});$('#c2o').innerHTML='На каждую сторону: <b>'+out.join(' + ')+'</b>'+(side>.01?' (остаток '+R1(side)+' кг набрать нельзя)':'')}
 function proteinHint(P,T){const need=T.p-P;if(need<20||!getDay(date).e.length)return '';
 const o=[['куриной грудки варёной',29.8],['творога 0%',16],['греческого йогурта 0%',10]].map(([n,p])=>R(need/p*100)+' г '+n);
-return `<div class='card'><h2>Добрать белок</h2><div class='note' style='margin:0'>До нормы осталось ${R(need)} г белка. Это примерно ${o.join(' или ')}.</div><div class='note'>Если едой не получается, протеин можно заказать в <a href='https://wa.me/79622232195' target='_blank' rel='noopener'>WhatsApp</a> или Instagram.</div></div>`}
+return `<div class='card'><h2>Добрать белок</h2><div class='note' style='margin:0'>До нормы осталось ${R(need)} г белка. Это примерно ${o.join(' или ')}.</div></div>`}
 function weekCard(T){const days=[];for(let i=0;i<7;i++){const d=new Date();d.setDate(d.getDate()-i);days.push(getDay(key(d)))}
 const lg=days.filter(x=>x.e.length),tr=days.filter(x=>x.a.length).length;if(!lg.length&&!tr)return '';
 const ap=lg.length?lg.reduce((s,x)=>s+sum(x.e,'p'),0)/lg.length:0,inN=lg.filter(x=>{const k=sum(x.e,'k');return k>=T.kcal*.9&&k<=T.kcal*1.05}).length;
